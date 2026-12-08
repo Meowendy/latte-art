@@ -1,8 +1,16 @@
 // Left-Hand Phone Tilt Sensor (DeviceOrientation + DeviceMotion fallback)
-// Simulates tilting the espresso cup in your left hand during fusion and gradually leveling it as it fills
+// Robust iOS Safari 13+ permission handling & screen-orientation aware tilt mapping
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
+}
+
+function getScreenAngle() {
+  if (typeof window === 'undefined') return 0;
+  if (window.screen?.orientation && typeof window.screen.orientation.angle === 'number') {
+    return window.screen.orientation.angle;
+  }
+  return typeof window.orientation === 'number' ? window.orientation : 0;
 }
 
 export class TiltSensor {
@@ -12,8 +20,9 @@ export class TiltSensor {
     this.sawOrientation = false;
     this.rawBeta = null;
     this.rawGamma = null;
-    this.neutralBeta = 22; // comfortable slight viewing angle
+    this.neutralBeta = 18;
     this.neutralGamma = 0;
+    this.autoZeroedBeta = false;
 
     this.smoothX = 0;
     this.smoothY = 0;
@@ -23,6 +32,7 @@ export class TiltSensor {
     this.onMotion = this.onMotion.bind(this);
   }
 
+  // Call synchronously inside user click/tap handler for iOS Safari!
   async enable() {
     if (typeof window === 'undefined') {
       this.access = 'unavailable';
@@ -44,12 +54,9 @@ export class TiltSensor {
     }
 
     if (reqs.length > 0) {
-      try {
-        const results = await Promise.all(reqs);
-        this.access = results.every((r) => r === 'granted') ? 'granted' : 'denied';
-      } catch {
-        this.access = 'denied';
-      }
+      const results = await Promise.allSettled(reqs);
+      const anyGranted = results.some((r) => r.status === 'fulfilled' && r.value === 'granted');
+      this.access = anyGranted ? 'granted' : 'denied';
     } else {
       this.access = 'granted';
     }
@@ -71,6 +78,7 @@ export class TiltSensor {
     if (this.rawBeta === null || this.rawGamma === null) return false;
     this.neutralBeta = this.rawBeta;
     this.neutralGamma = this.rawGamma;
+    this.autoZeroedBeta = true;
     return true;
   }
 
@@ -79,6 +87,13 @@ export class TiltSensor {
     this.sawOrientation = true;
     this.rawBeta = ev.beta;
     this.rawGamma = ev.gamma;
+    if (!this.autoZeroedBeta) {
+      // Gently adopt user's natural viewing pitch (e.g. holding phone slightly angled toward eyes),
+      // while keeping left/right roll (gamma) referenced to true gravity level (0°)!
+      this.neutralBeta = clamp(ev.beta, 0, 42);
+      this.neutralGamma = 0;
+      this.autoZeroedBeta = true;
+    }
     this.hasReading = true;
   }
 
@@ -87,9 +102,13 @@ export class TiltSensor {
     const g = ev.accelerationIncludingGravity;
     if (!g || g.x == null || g.y == null || g.z == null) return;
     const norm = Math.hypot(g.x, g.y, g.z) || 9.81;
-    // Approximate gamma (roll) & beta (pitch) from gravity vector
     this.rawGamma = (Math.asin(clamp(g.x / norm, -1, 1)) * 180) / Math.PI;
     this.rawBeta = (Math.asin(clamp(-g.y / norm, -1, 1)) * 180) / Math.PI;
+    if (!this.autoZeroedBeta) {
+      this.neutralBeta = clamp(this.rawBeta, 0, 42);
+      this.neutralGamma = 0;
+      this.autoZeroedBeta = true;
+    }
     this.hasReading = true;
   }
 
@@ -101,22 +120,39 @@ export class TiltSensor {
     if (!this.ready) {
       return { x: 0, y: 0, ready: false, angleDeg: 0 };
     }
-    // Map ~36° of phone tilt to full cup tilt [-1, 1]
-    const targetX = clamp((this.rawGamma - this.neutralGamma) / 36, -1, 1);
-    const targetY = clamp((this.rawBeta - this.neutralBeta) / 36, -1, 1);
-    // Keep within unit circle
-    const mag = Math.hypot(targetX, targetY);
-    const nx = mag > 1 ? targetX / mag : targetX;
-    const ny = mag > 1 ? targetY / mag : targetY;
+    let rx = (this.rawGamma - this.neutralGamma) / 32;
+    let ry = (this.rawBeta - this.neutralBeta) / 32;
 
-    const a = 1 - Math.exp(-dt * 12);
+    // Rotate tilt vector if device is in landscape
+    const screenAngle = getScreenAngle();
+    if (screenAngle === 90) {
+      const tmp = rx;
+      rx = ry;
+      ry = -tmp;
+    } else if (screenAngle === -90 || screenAngle === 270) {
+      const tmp = rx;
+      rx = -ry;
+      ry = tmp;
+    } else if (screenAngle === 180) {
+      rx = -rx;
+      ry = -ry;
+    }
+
+    rx = clamp(rx, -1, 1);
+    ry = clamp(ry, -1, 1);
+    const mag = Math.hypot(rx, ry);
+    const nx = mag > 1 ? rx / mag : rx;
+    const ny = mag > 1 ? ry / mag : ry;
+
+    const a = 1 - Math.exp(-dt * 14);
     this.smoothX += (nx - this.smoothX) * a;
     this.smoothY += (ny - this.smoothY) * a;
+
     return {
       x: this.smoothX,
       y: this.smoothY,
       ready: true,
-      angleDeg: Math.round(Math.min(45, Math.hypot(this.smoothX, this.smoothY) * 36)),
+      angleDeg: Math.round(Math.min(45, Math.hypot(this.smoothX, this.smoothY) * 32)),
     };
   }
 }

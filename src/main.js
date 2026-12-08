@@ -101,6 +101,7 @@ const state = {
   isDemo: false,
   paused: false,
   showGuide: true,
+  preferCamera: true, // Auto-enable right-hand camera tracking when starting a pour!
 
   // Barista Session State
   stage: 'fusion', // 'fusion' | 'art'
@@ -226,16 +227,25 @@ function resetCupSession(isDemo = false) {
 }
 
 async function startSession(isDemo = false) {
-  // Request iOS gyroscope permission directly inside user click gesture
-  if (!isDemo && tiltSensor.access === 'unknown') {
+  // 1. Synchronously trigger iOS Safari gyroscope permission inside the user click gesture!
+  if (!isDemo && (tiltSensor.access === 'unknown' || tiltSensor.access === 'denied')) {
     tiltSensor.enable().then((status) => {
       if (status === 'granted') {
         el.tiltStatus.textContent = '已连接手机陀螺仪：左手倾斜手机即可控杯。';
+      } else if (status === 'denied') {
+        el.tiltStatus.textContent = '未授权陀螺仪，已启用智能倾杯辅助。';
       }
     });
   }
+
+  // 2. Switch to pouring screen FIRST so <video> is visible (iOS Safari requires non-hidden video!)
   resetCupSession(isDemo);
   setScreen('pour');
+
+  // 3. Auto-start right-hand camera tracking immediately when starting interactive pour!
+  if (!isDemo && state.preferCamera && !handTracker.running && !handTracker.loading) {
+    toggleCamera(true);
+  }
 }
 
 function finishCupSession() {
@@ -271,18 +281,27 @@ function finishCupSession() {
 async function toggleCamera(forceState) {
   const wantOn = typeof forceState === 'boolean' ? forceState : !handTracker.running;
   if (wantOn) {
+    state.preferCamera = true;
     if (handTracker.loading) return;
-    el.menuCamLabel.textContent = '开启摄像头中...';
-    el.camStatusChip.textContent = '加载手势模型...';
-    el.camPip.hidden = state.screen !== 'pour';
-    const ok = await handTracker.start(handTracker.facing);
+    el.menuCamLabel.textContent = '正在开启手势…';
+    el.camStatusChip.textContent = '请求摄像头…';
+    el.camStatusChip.className = 'cam-chip';
+    // Keep cam-pip visible while loading on pour screen so iOS Safari decodes video frames reliably!
+    if (state.screen === 'pour' && !state.isDemo) {
+      el.camPip.hidden = false;
+    }
+    const ok = await handTracker.start(handTracker.facing, (msg) => {
+      el.camStatusChip.textContent = msg;
+      el.calStatus.textContent = msg;
+    });
     if (!ok) {
-      el.calStatus.textContent = handTracker.error || '未能开启摄像头，请检查浏览器权限。';
+      el.calStatus.textContent = `${handTracker.error || '未能开启摄像头'}（已切换为触控/鼠标模式）`;
       el.camPip.hidden = true;
     } else {
       el.calStatus.textContent = '手势追踪已就绪：掌心朝镜头捏合倒奶，手背抬缸。';
     }
   } else {
+    state.preferCamera = false;
     handTracker.stop();
     el.calStatus.textContent = '已关闭摄像头，可使用触控或鼠标模拟拉花。';
   }
@@ -294,10 +313,10 @@ function syncCameraUI() {
   el.optCamera.checked = on;
   el.menuCamDot.classList.toggle('active', on);
   el.menuCamLabel.textContent = handTracker.loading
-    ? '开启摄像头中...'
+    ? '开启手势中…'
     : on
       ? '手势追踪已开启'
-      : '启用手势追踪';
+      : '手势追踪（开始时自动启用）';
   el.btnHudCam.classList.toggle('active', on);
   el.camPip.classList.toggle('mirror', handTracker.facing === 'user');
   syncControlsVisibility();
@@ -305,9 +324,9 @@ function syncCameraUI() {
 
 function syncControlsVisibility() {
   const pouringScreen = state.screen === 'pour';
-  const camOn = handTracker.running;
-  el.camPip.hidden = !(pouringScreen && camOn && !state.isDemo);
-  el.touchBar.hidden = !(pouringScreen && !camOn && !state.isDemo);
+  const camVisible = handTracker.running || handTracker.loading;
+  el.camPip.hidden = !(pouringScreen && camVisible && !state.isDemo);
+  el.touchBar.hidden = !(pouringScreen && !handTracker.running && !state.isDemo);
   el.demoBar.hidden = !(pouringScreen && state.isDemo);
 }
 

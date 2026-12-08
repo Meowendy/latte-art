@@ -1,14 +1,26 @@
 // MediaPipe HandLandmarker Right-Hand Barista Gesture & Trajectory Tracker
+// Uses local ./models/hand_landmarker.task (same-origin, zero Google Storage blocking!)
 // Detects:
 // 1. Thumb (4) + Index (8) Pinch -> Start pouring milk
 // 2. Palm vs Back-of-Hand facing camera -> Palm = pour ready, Back-of-Hand = lift pitcher (stop milk)
 // 3. Hand Height (distance/size relative to initial fusion height) -> High = thin fusion, Low = rich white microfoam
-// 4. 1-Euro Filtered Pinch Trajectory -> Exact pour point & fluid motion
+// 4. 1-Euro Filtered Pinch Trajectory -> Exact pour point & fluid velocity
 
-const VISION_ESM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/+esm';
-const VISION_WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm';
-const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const VISION_SOURCES = [
+  {
+    esm: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/+esm',
+    wasm: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm',
+  },
+  {
+    esm: 'https://unpkg.com/@mediapipe/tasks-vision@0.10.17/vision_bundle.mjs',
+    wasm: 'https://unpkg.com/@mediapipe/tasks-vision@0.10.17/wasm',
+  },
+];
+
+const MODEL_URLS = [
+  new URL('../models/hand_landmarker.task', import.meta.url).href,
+  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+];
 
 const HAND_EDGES = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -23,9 +35,8 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// 1-Euro low-latency adaptive filter (rock-solid stillness + instant wiggle responsiveness)
 class OneEuroFilter {
-  constructor(minCutoff = 1.6, beta = 0.45, dCutoff = 1.0) {
+  constructor(minCutoff = 1.8, beta = 0.55, dCutoff = 1.0) {
     this.minCutoff = minCutoff;
     this.beta = beta;
     this.dCutoff = dCutoff;
@@ -79,7 +90,6 @@ function emptyReading() {
   };
 }
 
-// Compute palm-facing score in [-1, 1]: positive = palm facing camera, negative = back of hand facing camera
 function computePalmScore(lm, handedness, invertPalm = false) {
   const wrist = lm[0];
   const indexMcp = lm[5];
@@ -92,16 +102,14 @@ function computePalmScore(lm, handedness, invertPalm = false) {
   const cross = ax * by - ay * bx;
   const denom = Math.hypot(ax, ay) * Math.hypot(bx, by) || 1;
   const norm = clamp(cross / denom, -1, 1);
-  // MediaPipe assumes mirrored selfie input; on raw unmirrored camera frames,
-  // a physical Right hand is classified as "Left" and has negative crossZ when palm faces camera.
   let score = handedness === 'Left' ? -norm : norm;
   if (invertPalm) score = -score;
   return score;
 }
 
-function withTimeout(promise, ms) {
+function withTimeout(promise, ms, msg = '模型加载超时') {
   return new Promise((resolve, reject) => {
-    const id = setTimeout(() => reject(new Error('手势模型加载超时')), ms);
+    const id = setTimeout(() => reject(new Error(msg)), ms);
     promise.then(
       (v) => {
         clearTimeout(id);
@@ -121,7 +129,8 @@ export class HandTracker {
     this.overlay = overlayCanvas;
     this.video.muted = true;
     this.video.playsInline = true;
-    this.video.setAttribute('playsinline', 'true');
+    this.video.setAttribute('playsinline', '');
+    this.video.setAttribute('webkit-playsinline', '');
     this.video.autoplay = true;
 
     this.running = false;
@@ -131,22 +140,22 @@ export class HandTracker {
     this.error = '';
 
     this.landmarker = null;
+    this.modelPromise = null;
     this.stream = null;
     this.reading = emptyReading();
 
-    // Calibration ranges (also auto-adapted from initial fusion posture!)
+    // Auto-adaptive height baseline (initial high fusion distance -> lowered art distance)
     this.sizeHigh = 0.17;
-    this.sizeLow = 0.42;
+    this.sizeLow = 0.40;
     this.yHigh = 0.28;
-    this.yLow = 0.68;
+    this.yLow = 0.66;
     this.manualCalibrated = false;
     this.autoBaselineCaptured = false;
     this.autoBaselineSamples = [];
 
-    // Smooth filters
-    this.filterX = new OneEuroFilter(1.8, 0.55, 1.0);
-    this.filterY = new OneEuroFilter(1.8, 0.55, 1.0);
-    this.filterH = new OneEuroFilter(1.2, 0.25, 1.0);
+    this.filterX = new OneEuroFilter(1.9, 0.6, 1.0);
+    this.filterY = new OneEuroFilter(1.9, 0.6, 1.0);
+    this.filterH = new OneEuroFilter(1.3, 0.28, 1.0);
     this.palmSmooth = 0;
     this.pinchSmooth = 0.8;
     this.palmFacing = false;
@@ -161,9 +170,9 @@ export class HandTracker {
       this.autoBaselineCaptured = false;
       this.autoBaselineSamples = [];
       this.sizeHigh = 0.17;
-      this.sizeLow = 0.42;
+      this.sizeLow = 0.40;
       this.yHigh = 0.28;
-      this.yLow = 0.68;
+      this.yLow = 0.66;
     }
     this.filterX.reset();
     this.filterY.reset();
@@ -194,22 +203,40 @@ export class HandTracker {
     return true;
   }
 
-  async start(facing = this.facing) {
+  async start(facing = this.facing, onStatus = null) {
     this.facing = facing;
     this.error = '';
     this.loading = true;
     try {
+      onStatus?.('请求摄像头…');
       await this.openCamera(facing);
+      onStatus?.('加载手势模型…');
       await this.ensureModel();
       this.running = true;
       this.loading = false;
+      onStatus?.('请伸出右手');
       return true;
     } catch (err) {
       this.stop();
       this.loading = false;
-      this.error = err?.message || '无法开启摄像头';
+      this.error = this.formatError(err);
+      onStatus?.(this.error);
       return false;
     }
+  }
+
+  formatError(err) {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return '请允许摄像头权限';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return '未检测到摄像头';
+    }
+    if (name === 'NotReadableError') {
+      return '摄像头被占用';
+    }
+    return err?.message || '摄像头启动失败';
   }
 
   stop() {
@@ -226,7 +253,7 @@ export class HandTracker {
 
   async openCamera(facing) {
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('当前浏览器不支持摄像头访问');
+      throw new Error('需在 HTTPS 浏览器中启用摄像头');
     }
     if (this.stream) {
       for (const track of this.stream.getTracks()) track.stop();
@@ -236,48 +263,92 @@ export class HandTracker {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
+        video: {
+          facingMode: { ideal: facing },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
       });
     } catch {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
     }
     this.stream = stream;
     this.video.srcObject = stream;
+    this.video.muted = true;
     await this.video.play();
+
+    // Ensure video has decoded at least 1 frame on iOS Safari
+    if (this.video.readyState < 2) {
+      await new Promise((resolve) => {
+        const done = () => {
+          this.video.removeEventListener('loadeddata', done);
+          resolve();
+        };
+        this.video.addEventListener('loadeddata', done, { once: true });
+        setTimeout(done, 1200);
+      });
+    }
   }
 
   async ensureModel() {
     if (this.landmarker) return;
-    const mod = await withTimeout(import(/* @vite-ignore */ VISION_ESM), 15000);
-    const vision = await withTimeout(mod.FilesetResolver.forVisionTasks(VISION_WASM), 15000);
-    const baseOpts = {
-      runningMode: 'VIDEO',
-      numHands: 1,
-      minHandDetectionConfidence: 0.5,
-      minHandPresenceConfidence: 0.45,
-      minTrackingConfidence: 0.45,
-    };
+    if (this.modelPromise) return this.modelPromise;
+
+    this.modelPromise = (async () => {
+      let mod = null;
+      let vision = null;
+      let lastErr = null;
+
+      for (const src of VISION_SOURCES) {
+        try {
+          mod = await withTimeout(import(/* @vite-ignore */ src.esm), 15000, '手势库加载超时');
+          vision = await withTimeout(mod.FilesetResolver.forVisionTasks(src.wasm), 15000, 'WASM 加载超时');
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!mod || !vision) {
+        throw lastErr || new Error('手势库加载失败');
+      }
+
+      const baseOpts = {
+        runningMode: 'VIDEO',
+        numHands: 1,
+        minHandDetectionConfidence: 0.45,
+        minHandPresenceConfidence: 0.4,
+        minTrackingConfidence: 0.4,
+      };
+
+      for (const modelUrl of MODEL_URLS) {
+        for (const delegate of ['GPU', 'CPU']) {
+          try {
+            this.landmarker = await withTimeout(
+              mod.HandLandmarker.createFromOptions(vision, {
+                ...baseOpts,
+                baseOptions: { modelAssetPath: modelUrl, delegate },
+              }),
+              16000,
+              '手势模型加载超时',
+            );
+            return;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+      }
+      throw lastErr || new Error('手势模型加载失败');
+    })();
+
     try {
-      this.landmarker = await withTimeout(
-        mod.HandLandmarker.createFromOptions(vision, {
-          ...baseOpts,
-          baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
-        }),
-        14000,
-      );
-    } catch {
-      this.landmarker = await withTimeout(
-        mod.HandLandmarker.createFromOptions(vision, {
-          ...baseOpts,
-          baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
-        }),
-        14000,
-      );
+      await this.modelPromise;
+    } finally {
+      if (!this.landmarker) this.modelPromise = null;
     }
   }
 
   update(nowMs, isFusionPhase = true) {
-    if (!this.running || !this.landmarker || this.video.readyState < 2) {
+    if (!this.running || !this.landmarker || this.video.readyState < 2 || this.video.videoWidth === 0) {
       return this.reading;
     }
     if (nowMs - this.lastDetectAt < 18) return this.reading;
@@ -317,7 +388,6 @@ export class HandTracker {
         ? this.video.videoHeight / this.video.videoWidth
         : 0.75;
 
-    // 1. Hand apparent size (distance to camera) & palm center Y
     let minX = 1, maxX = 0, minY = 1, maxY = 0;
     for (const p of lm) {
       if (p.x < minX) minX = p.x;
@@ -329,55 +399,52 @@ export class HandTracker {
     const palmScale = Math.hypot(lm[9].x - lm[0].x, (lm[9].y - lm[0].y) * aspect) || 0.08;
     const imageY = (lm[0].y + lm[5].y + lm[17].y) / 3;
 
-    // 2. Thumb (4) + Index (8) pinch ratio normalized by palm scale
+    // 1. Thumb (4) + Index (8) pinch detection (generous, responsive hysteresis)
     const thumb = lm[4];
     const index = lm[8];
     const pinchDist = Math.hypot(thumb.x - index.x, (thumb.y - index.y) * aspect);
     const rawPinchRatio = pinchDist / Math.max(0.05, palmScale);
-    const smoothA = 1 - Math.exp(-dt * 16);
+    const smoothA = 1 - Math.exp(-dt * 18);
     this.pinchSmooth += (rawPinchRatio - this.pinchSmooth) * smoothA;
-    // Hysteresis prevents flicker while pinching to pour
     if (this.pinched) {
-      this.pinched = this.pinchSmooth < 0.56;
+      this.pinched = this.pinchSmooth < 0.62;
     } else {
-      this.pinched = this.pinchSmooth < 0.44;
+      this.pinched = this.pinchSmooth < 0.48;
     }
 
-    // 3. Palm vs Back-of-Hand orientation
+    // 2. Palm vs Back-of-Hand facing camera
     const rawPalm = computePalmScore(lm, handedness, this.invertPalm);
-    this.palmSmooth += (rawPalm - this.palmSmooth) * (1 - Math.exp(-dt * 12));
+    this.palmSmooth += (rawPalm - this.palmSmooth) * (1 - Math.exp(-dt * 13));
     if (this.palmFacing) {
-      this.palmFacing = this.palmSmooth > -0.04;
+      this.palmFacing = this.palmSmooth > -0.05;
     } else {
-      this.palmFacing = this.palmSmooth > 0.14;
+      this.palmFacing = this.palmSmooth > 0.12;
     }
     const backOfHand = !this.palmFacing;
 
-    // 4. Auto-adapt initial high fusion height baseline so lowering hand always triggers white foam!
+    // 3. Auto-capture initial fusion high-hand distance baseline
     if (!this.manualCalibrated && !this.autoBaselineCaptured && isFusionPhase && this.pinched && this.palmFacing) {
       this.autoBaselineSamples.push({ size: spanSize, y: imageY });
-      if (this.autoBaselineSamples.length >= 10) {
+      if (this.autoBaselineSamples.length >= 8) {
         const avgSize =
           this.autoBaselineSamples.reduce((acc, s) => acc + s.size, 0) / this.autoBaselineSamples.length;
         const avgY =
           this.autoBaselineSamples.reduce((acc, s) => acc + s.y, 0) / this.autoBaselineSamples.length;
-        // Treat starting fusion distance as "High" (~0.82); moving closer by ~45% reaches "Low" (~0.10)
         this.sizeHigh = clamp(avgSize * 0.96, 0.10, 0.36);
-        this.sizeLow = clamp(avgSize * 1.48, this.sizeHigh + 0.11, 0.68);
+        this.sizeLow = clamp(avgSize * 1.44, this.sizeHigh + 0.10, 0.68);
         this.yHigh = clamp(avgY - 0.04, 0.12, 0.58);
-        this.yLow = clamp(avgY + 0.24, this.yHigh + 0.14, 0.88);
+        this.yLow = clamp(avgY + 0.22, this.yHigh + 0.14, 0.88);
         this.autoBaselineCaptured = true;
       }
     }
 
-    // 5. Compute Height: 1 = High (farther from cup -> fusion), 0 = Low (closer to cup -> white microfoam)
+    // 4. Height: 1 = High (farther from cup -> fusion), 0 = Low (closer to cup -> rich white microfoam)
     const sizeNorm = clamp((spanSize - this.sizeHigh) / Math.max(0.05, this.sizeLow - this.sizeHigh), 0, 1);
     const yNorm = clamp((imageY - this.yHigh) / Math.max(0.05, this.yLow - this.yHigh), 0, 1);
-    // Distance (hand size) dominates when hovering above front camera; vertical drop also contributes naturally
-    const rawHeight = 1 - clamp(sizeNorm * 0.72 + yNorm * 0.28, 0, 1);
+    const rawHeight = 1 - clamp(sizeNorm * 0.74 + yNorm * 0.26, 0, 1);
     const height = clamp(this.filterH.filter(rawHeight, dt), 0, 1);
 
-    // 6. Pinch point -> Cup normalized coordinates [-1, 1]
+    // 5. Pinch point -> Cup normalized coordinates [-1, 1]
     const rawPx = (thumb.x + index.x) * 0.5;
     const rawPy = (thumb.y + index.y) * 0.5;
     const mirroredX = this.facing === 'user' ? 1 - rawPx : rawPx;
@@ -386,11 +453,9 @@ export class HandTracker {
     const x = clamp(this.filterX.filter(cupX, dt), -0.92, 0.92);
     const y = clamp(this.filterY.filter(cupY, dt), -0.92, 0.92);
 
-    // 7. Pouring rule: Palm facing camera AND Thumb+Index pinched!
-    // Back of hand facing camera IMMEDIATELY lifts pitcher and stops milk flow!
+    // 6. Pour rule: Palm facing camera + Thumb & Index pinched; Back of hand immediately stops milk!
     const pouring = this.palmFacing && this.pinched;
-    // Lower height -> richer, higher milk flow rate (just like real latte art!)
-    const flow = pouring ? clamp(0.42 + (1 - height) * 0.56, 0.36, 0.98) : 0;
+    const flow = pouring ? clamp(0.42 + (1 - height) * 0.58, 0.38, 1.0) : 0;
 
     return {
       detected: true,
@@ -433,14 +498,13 @@ export class HandTracker {
     const lm = reading.landmarks;
     if (!lm) return;
 
-    // Clean warm anime skeleton
     ctx.lineCap = 'round';
     ctx.lineWidth = 1.6;
     ctx.strokeStyle = reading.pouring
-      ? 'rgba(255, 245, 214, 0.92)'
+      ? 'rgba(255, 245, 214, 0.95)'
       : reading.backOfHand
-        ? 'rgba(218, 130, 108, 0.78)'
-        : 'rgba(255, 250, 242, 0.65)';
+        ? 'rgba(218, 130, 108, 0.85)'
+        : 'rgba(255, 250, 242, 0.68)';
     ctx.beginPath();
     for (const [a, b] of HAND_EDGES) {
       ctx.moveTo(lm[a].x * w, lm[a].y * h);
@@ -448,7 +512,6 @@ export class HandTracker {
     }
     ctx.stroke();
 
-    // Pinch spout indicator between thumb (4) and index (8)
     const px = ((lm[4].x + lm[8].x) * 0.5) * w;
     const py = ((lm[4].y + lm[8].y) * 0.5) * h;
     ctx.beginPath();
