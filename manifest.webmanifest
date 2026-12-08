@@ -1,0 +1,10 @@
+{
+  "name": "咖啡拉花",
+  "short_name": "拉花",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f3ee",
+  "theme_color": "#f6f3ee",
+  "orientation": "portrait",
+  "lang": "zh-Hans"
+}

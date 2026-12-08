@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f6f3ee" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="左手持杯，右手拉花。" />
+    <title>咖啡拉花</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <script type="module" crossorigin src="/latte-art/assets/index-B4Stdd8u.js"></script>
+    <link rel="stylesheet" crossorigin href="/latte-art/assets/index-lT76nkZm.css">
+  </head>
+  <body data-screen="menu">
+    <main id="screen-menu" class="screen on">
+      <header class="menu-top">
+        <p class="eyebrow">LATTE ART</p>
+        <button id="btn-settings" type="button" aria-label="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"
+            />
+          </svg>
+        </button>
+      </header>
+      <h1>咖啡拉花</h1>
+      <div class="seg" role="tablist" aria-label="模式">
+        <button id="mode-free" type="button" role="tab">自由</button>
+        <button id="mode-practice" type="button" role="tab" class="on">练习</button>
+      </div>
+      <div id="patterns" class="cards" role="listbox" aria-label="图案"></div>
+      <p id="pattern-brief" class="brief"></p>
+      <button id="btn-start" type="button" class="play">开始</button>
+      <button id="btn-watch" type="button" class="text-btn">观看示范</button>
+    </main>
+
+    <section id="screen-pour" class="screen" aria-label="拉花">
+      <canvas id="cup" aria-label="咖啡杯"></canvas>
+      <button id="btn-pause" type="button" aria-label="暂停">
+        <i></i><i></i>
+      </button>
+      <div id="pause-layer" hidden>
+        <button id="btn-resume" type="button">继续</button>
+        <button id="btn-end" type="button">结束</button>
+      </div>
+    </section>
+
+    <section id="screen-result" class="screen" aria-label="结果">
+      <div class="result-card">
+        <p class="result-name" id="result-name">爱心</p>
+        <div class="result-actions">
+          <button id="btn-retry" type="button" class="play">再来</button>
+          <button id="btn-next" type="button">换图案</button>
+          <button id="btn-menu" type="button" class="text-btn">菜单</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="scrim" hidden></div>
+    <aside id="sheet" aria-label="设置" hidden>
+      <div class="sheet-handle"></div>
+      <h2>设置</h2>
+      <label class="row">
+        <span>手部追踪</span>
+        <input id="opt-hand" type="checkbox" />
+      </label>
+      <div id="cam-live" class="cam-live mirror">
+        <video id="cam" playsinline muted autoplay></video>
+        <canvas id="cam-overlay" aria-hidden="true"></canvas>
+        <p id="cam-note">关闭</p>
+      </div>
+      <div class="row-actions">
+        <button id="btn-facing" type="button">后置</button>
+        <button id="btn-cal" type="button">校准</button>
+      </div>
+      <label class="slider" for="height">奶缸高度</label>
+      <input id="height" type="range" min="0" max="100" value="22" />
+      <p class="slider-ends"><em>低 · 白沫</em><em>高 · 下沉</em></p>
+      <p class="hint">倒的时候按住杯面。双指在杯上上下滑，可以改高低。</p>
+      <p class="label">杯身倾斜</p>
+      <div id="tilt-pad" class="pad" role="slider" aria-label="杯身倾斜" tabindex="0"><i id="tilt-dot"></i></div>
+      <label class="row">
+        <span>调试数据</span>
+        <input id="opt-debug" type="checkbox" />
+      </label>
+      <p id="debug-readout" class="debug" hidden>高度 — · 流量 — · 摆动 —</p>
+      <h2>手法</h2>
+      <p id="help-desc"></p>
+      <ol id="help-steps"></ol>
+      <p id="sheet-note" class="hint"></p>
+      <button id="btn-sheet-close" type="button" class="play">完成</button>
+    </aside>
+
+  </body>
+</html>
