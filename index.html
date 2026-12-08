@@ -6,109 +6,214 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#C5E8E4" />
+    <meta name="theme-color" content="#F4EBE0" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="左手持杯，右手拉花。" />
-    <title>咖啡拉花</title>
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="description" content="左手倾杯，右手悬空捏合倒奶，真实模拟咖啡拉花。" />
+    <title>咖啡拉花 · Latte Art</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <script type="module" crossorigin src="/latte-art/assets/index-Bkyavlk0.js"></script>
-    <link rel="stylesheet" crossorigin href="/latte-art/assets/index-By4OVreM.css">
+    <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body data-screen="menu">
+    <!-- Menu Screen -->
     <main id="screen-menu" class="screen on">
-      <header class="menu-top">
-        <p class="eyebrow">LATTE ART</p>
-        <button id="btn-settings" type="button" aria-label="设置">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6" />
-            <path
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"
-            />
+      <header class="menu-header">
+        <span class="brand-tag">LATTE ART STUDIO</span>
+        <button id="btn-settings" class="icon-btn" type="button" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" />
           </svg>
         </button>
       </header>
-      <h1>咖啡拉花</h1>
-      <span class="spark s1" aria-hidden="true"></span>
-      <span class="spark s2" aria-hidden="true"></span>
-      <div class="seg" role="tablist" aria-label="模式">
-        <button id="mode-free" type="button" role="tab">自由</button>
-        <button id="mode-practice" type="button" role="tab" class="on">练习</button>
-      </div>
-      <div id="patterns" class="cards" role="listbox" aria-label="图案"></div>
-      <p id="pattern-brief" class="brief"></p>
-      <button id="btn-start" type="button" class="play">开始</button>
-      <button id="btn-watch" type="button" class="text-btn">观看示范</button>
+
+      <section class="hero">
+        <div class="hero-cup-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 44" fill="none">
+            <path d="M23 11c0-3 2-5 2-8M32 10c0-3 2-5 2-8M41 11c0-3 2-5 2-8" stroke="#C97E42" stroke-width="2" stroke-linecap="round"/>
+            <path d="M14 16h30v12a15 15 0 0 1-30 0V16Z" fill="#FFFDF9" stroke="#2E2018" stroke-width="2"/>
+            <path d="M44 19h5a5 5 0 0 1 0 10h-5" stroke="#2E2018" stroke-width="2" stroke-linecap="round"/>
+            <path d="M10 39h38" stroke="#2E2018" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h1>咖啡拉花</h1>
+        <p class="subtitle">左手倾杯 · 右手捏合倒奶 · 手背抬缸</p>
+      </section>
+
+      <section class="pattern-section" aria-label="选择拉花图案">
+        <div id="pattern-grid" class="pattern-grid" role="listbox" aria-label="拉花图案"></div>
+        <p id="pattern-brief" class="pattern-brief"></p>
+      </section>
+
+      <section class="menu-actions">
+        <button id="btn-start" class="btn-primary" type="button">开始拉花</button>
+        <div class="menu-sub-actions">
+          <button id="btn-demo" class="btn-ghost" type="button">观看示范</button>
+          <button id="btn-quick-cam" class="btn-ghost" type="button">
+            <span class="dot" id="menu-cam-dot"></span>
+            <span id="menu-cam-label">启用手势追踪</span>
+          </button>
+        </div>
+      </section>
     </main>
 
-    <section id="screen-pour" class="screen" aria-label="拉花">
-      <canvas id="cup" aria-label="咖啡杯"></canvas>
-      <button id="btn-pause" type="button" aria-label="暂停">
-        <i></i><i></i>
-      </button>
-      <button id="btn-lift" type="button" aria-label="抬缸">抬</button>
-      <div id="pause-layer" hidden>
-        <button id="btn-resume" type="button">继续</button>
-        <button id="btn-end" type="button">结束</button>
-      </div>
-    </section>
+    <!-- Pouring Screen -->
+    <section id="screen-pour" class="screen" aria-label="拉花画布">
+      <canvas id="cup-canvas" aria-label="咖啡杯"></canvas>
 
-    <section id="screen-result" class="screen" aria-label="结果">
-      <div class="result-card">
-        <p class="result-name" id="result-name">爱心</p>
-        <div class="result-actions">
-          <button id="btn-retry" type="button" class="play">再来</button>
-          <button id="btn-next" type="button">换图案</button>
-          <button id="btn-menu" type="button" class="text-btn">菜单</button>
+      <!-- Minimal Floating Top HUD -->
+      <header class="pour-hud">
+        <button id="btn-back" class="hud-circle" type="button" aria-label="暂停或返回">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M15 6l-6 6 6 6" />
+          </svg>
+        </button>
+
+        <div class="stage-pill" id="stage-pill">
+          <div class="stage-row">
+            <span class="stage-badge" id="stage-badge">融合</span>
+            <span class="stage-text" id="stage-text">左手倾杯，右手高位捏合画圈</span>
+          </div>
+          <div class="stage-bar">
+            <div class="stage-bar-fill" id="stage-bar-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <button id="btn-hud-cam" class="hud-circle" type="button" aria-label="开关摄像头手势" title="开关摄像头手势">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-1.8h4.2L15.5 6h2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-8Z" />
+              <circle cx="12" cy="12.5" r="3" />
+            </svg>
+          </button>
+          <button id="btn-finish" class="hud-pill-btn" type="button" hidden>完成</button>
+        </div>
+      </header>
+
+      <!-- Live Camera Mini PIP (shown when hand tracking is active) -->
+      <div id="cam-pip" class="cam-pip mirror" hidden>
+        <video id="cam-video" playsinline muted autoplay></video>
+        <canvas id="cam-overlay" aria-hidden="true"></canvas>
+        <span id="cam-status-chip" class="cam-chip">等待右手</span>
+      </div>
+
+      <!-- Minimal Fallback Controls (shown only when camera is off & not in demo) -->
+      <div id="touch-bar" class="touch-bar">
+        <div class="height-seg" role="group" aria-label="拉花缸高度">
+          <button id="btn-height-high" class="seg-chip on" type="button" title="高位融合/收尾（或向上滚动滚轮）">高位</button>
+          <button id="btn-height-low" class="seg-chip" type="button" title="低位白沫拉花（或向下滚动滚轮）">低位</button>
+        </div>
+        <button id="btn-lift" class="touch-chip" type="button" title="按住模拟手背抬缸停奶（或按住空格/右键）">
+          手背抬缸
+        </button>
+        <button id="btn-reset-cup" class="touch-chip icon-only" type="button" aria-label="重倒一杯" title="重倒一杯">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.8" />
+            <path d="M4 4.5v4.3h4.3" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Demo Mode Bottom Pill -->
+      <div id="demo-bar" class="touch-bar" hidden>
+        <button id="btn-demo-replay" class="touch-chip" type="button">重播示范</button>
+        <button id="btn-demo-try" class="touch-chip accent" type="button">亲自试试</button>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pause-layer" class="pause-layer" hidden>
+        <div class="pause-card">
+          <button id="btn-resume" class="btn-primary" type="button">继续拉花</button>
+          <button id="btn-restart" class="btn-secondary" type="button">重倒一杯</button>
+          <button id="btn-quit" class="btn-ghost" type="button">返回菜单</button>
         </div>
       </div>
     </section>
 
-    <div id="scrim" hidden></div>
-    <aside id="sheet" aria-label="设置" hidden>
+    <!-- Result Screen -->
+    <section id="screen-result" class="screen" aria-label="完成作品">
+      <div class="result-card">
+        <p class="result-eyebrow" id="result-eyebrow">BARISTA FINISH</p>
+        <h2 class="result-title" id="result-title">经典爱心</h2>
+        <p class="result-note" id="result-note">融合温润，白沫纹理轻盈展开。</p>
+        <div class="result-metrics" id="result-metrics">
+          <div class="metric"><span>融合度</span><strong id="m-fusion">良好</strong></div>
+          <div class="metric"><span>奶泡层次</span><strong id="m-foam">细腻</strong></div>
+          <div class="metric"><span>控杯平衡</span><strong id="m-balance">稳健</strong></div>
+        </div>
+        <div class="result-actions">
+          <button id="btn-retry" class="btn-primary" type="button">再来一杯</button>
+          <div class="result-sub-row">
+            <button id="btn-save" class="btn-secondary" type="button">保存作品</button>
+            <button id="btn-result-menu" class="btn-ghost" type="button">换个图案</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Clean Settings Drawer -->
+    <div id="scrim" class="scrim" hidden></div>
+    <aside id="sheet" class="sheet" aria-label="手势与设备设置" hidden>
       <div class="sheet-handle"></div>
-      <h2>设置</h2>
-      <label class="row">
-        <span>手部追踪</span>
-        <input id="opt-hand" type="checkbox" />
-      </label>
-      <div id="cam-live" class="cam-live mirror">
-        <video id="cam" playsinline muted autoplay></video>
-        <canvas id="cam-overlay" aria-hidden="true"></canvas>
-        <p id="cam-note">关闭</p>
+      <div class="sheet-head">
+        <h2>手势与控杯设置</h2>
+        <button id="btn-sheet-close" class="sheet-done" type="button">完成</button>
       </div>
-      <div class="row-actions">
-        <button id="btn-facing" type="button">后置</button>
+
+      <div class="gesture-guide">
+        <div class="g-item">
+          <span class="g-dot on"></span>
+          <div>
+            <strong>掌心朝镜头 + 拇指食指捏合</strong>
+            <p>开始倒入奶泡；高位画圈融合，降低右手出白沫拉花</p>
+          </div>
+        </div>
+        <div class="g-item">
+          <span class="g-dot off"></span>
+          <div>
+            <strong>手背朝镜头 / 松开捏合</strong>
+            <p>抬起拉花缸，奶流立刻停止</p>
+          </div>
+        </div>
+        <div class="g-item">
+          <span class="g-dot tilt"></span>
+          <div>
+            <strong>左手倾斜手机</strong>
+            <p>初期倾杯加深液面，随奶泡增多缓缓回正防溢出</p>
+          </div>
+        </div>
       </div>
-      <p class="hint" id="cal-pose">掌心朝向镜头就倒奶，手背朝向镜头就抬缸，奶会停。</p>
-      <div class="row-actions">
-        <button id="btn-cal-high" type="button">记下高位</button>
-        <button id="btn-cal-low" type="button">记下低位</button>
-        <button id="btn-cal" type="button">杯身水平</button>
+
+      <div class="setting-group">
+        <label class="setting-row">
+          <span>摄像头右手追踪</span>
+          <input id="opt-camera" type="checkbox" />
+        </label>
+        <div class="btn-row">
+          <button id="btn-switch-cam" class="chip-btn" type="button">切换前后镜头</button>
+          <button id="btn-invert-palm" class="chip-btn" type="button">反转手心/手背</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-cal-high" class="chip-btn" type="button">记录当前高位</button>
+          <button id="btn-cal-low" class="chip-btn" type="button">记录当前低位</button>
+        </div>
+        <p id="cal-status" class="setting-hint">已启用自动高度适配：高位开始后降低右手即自动切换白沫。</p>
       </div>
-      <p id="cal-read" class="hint">先把手伸远，记下高位。再贴近杯口，记下低位。</p>
-      <label class="slider" for="height">奶缸高度</label>
-      <input id="height" type="range" min="0" max="100" value="78" />
-      <p class="slider-ends"><em>低 · 白沫</em><em>高 · 融合</em></p>
-      <p class="hint">按住杯面，手指越高，奶缸越高。再放一根手指，或按住「抬」，奶就停。</p>
-      <p class="label">杯身倾斜</p>
-      <div id="tilt-pad" class="pad" role="slider" aria-label="杯身倾斜" tabindex="0"><i id="tilt-dot"></i></div>
-      <label class="row">
-        <span>调试数据</span>
-        <input id="opt-debug" type="checkbox" />
-      </label>
-      <p id="debug-readout" class="debug" hidden>高度 — · 流量 — · 摆动 —</p>
-      <h2>手法</h2>
-      <p id="help-desc"></p>
-      <ol id="help-steps"></ol>
-      <p id="sheet-note" class="hint"></p>
-      <button id="btn-sheet-close" type="button" class="play">完成</button>
+
+      <div class="setting-group">
+        <label class="setting-row">
+          <span>练习轨迹辅助线</span>
+          <input id="opt-guide" type="checkbox" checked />
+        </label>
+        <div class="btn-row">
+          <button id="btn-cal-level" class="chip-btn" type="button">校准手机杯身水平</button>
+        </div>
+        <p id="tilt-status" class="setting-hint">手机端自动读取陀螺仪倾角；桌面端自动模拟温柔倾杯与回正。</p>
+      </div>
     </aside>
 
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>
