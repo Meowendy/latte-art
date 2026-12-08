@@ -14,8 +14,8 @@
     <title>咖啡拉花</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <script type="module" crossorigin src="/latte-art/assets/index-2_yGPlvY.js"></script>
-    <link rel="stylesheet" crossorigin href="/latte-art/assets/index-BYAtth8V.css">
+    <script type="module" crossorigin src="/latte-art/assets/index-Bkyavlk0.js"></script>
+    <link rel="stylesheet" crossorigin href="/latte-art/assets/index-By4OVreM.css">
   </head>
   <body data-screen="menu">
     <main id="screen-menu" class="screen on">
@@ -51,6 +51,7 @@
       <button id="btn-pause" type="button" aria-label="暂停">
         <i></i><i></i>
       </button>
+      <button id="btn-lift" type="button" aria-label="抬缸">抬</button>
       <div id="pause-layer" hidden>
         <button id="btn-resume" type="button">继续</button>
         <button id="btn-end" type="button">结束</button>
@@ -83,12 +84,18 @@
       </div>
       <div class="row-actions">
         <button id="btn-facing" type="button">后置</button>
-        <button id="btn-cal" type="button">校准</button>
       </div>
+      <p class="hint" id="cal-pose">掌心朝向镜头就倒奶，手背朝向镜头就抬缸，奶会停。</p>
+      <div class="row-actions">
+        <button id="btn-cal-high" type="button">记下高位</button>
+        <button id="btn-cal-low" type="button">记下低位</button>
+        <button id="btn-cal" type="button">杯身水平</button>
+      </div>
+      <p id="cal-read" class="hint">先把手伸远，记下高位。再贴近杯口，记下低位。</p>
       <label class="slider" for="height">奶缸高度</label>
-      <input id="height" type="range" min="0" max="100" value="22" />
-      <p class="slider-ends"><em>低 · 白沫</em><em>高 · 下沉</em></p>
-      <p class="hint">倒的时候按住杯面。双指在杯上上下滑，可以改高低。</p>
+      <input id="height" type="range" min="0" max="100" value="78" />
+      <p class="slider-ends"><em>低 · 白沫</em><em>高 · 融合</em></p>
+      <p class="hint">按住杯面，手指越高，奶缸越高。再放一根手指，或按住「抬」，奶就停。</p>
       <p class="label">杯身倾斜</p>
       <div id="tilt-pad" class="pad" role="slider" aria-label="杯身倾斜" tabindex="0"><i id="tilt-dot"></i></div>
       <label class="row">
