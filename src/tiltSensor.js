@@ -120,8 +120,8 @@ export class TiltSensor {
     if (!this.ready) {
       return { x: 0, y: 0, ready: false, angleDeg: 0 };
     }
-    let rx = (this.rawGamma - this.neutralGamma) / 32;
-    let ry = (this.rawBeta - this.neutralBeta) / 32;
+    let rx = (this.rawGamma - this.neutralGamma) / 26;
+    let ry = (this.rawBeta - this.neutralBeta) / 26;
 
     // Rotate tilt vector if device is in landscape
     const screenAngle = getScreenAngle();

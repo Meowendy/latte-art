@@ -699,11 +699,19 @@ function tick(now) {
         showPitcher = true;
 
         // Live crisp gesture badge on corner camera PIP
-        if (hr.backOfHand) {
-          el.camStatusChip.textContent = '手背 · 抬缸停奶';
+        if (hr.lowPinchOnly) {
+          if (hr.pouring) {
+            el.camStatusChip.textContent = '低位 · 捏合出沫';
+            el.camStatusChip.className = 'cam-chip pouring';
+          } else {
+            el.camStatusChip.textContent = '低位 · 松指抬缸';
+            el.camStatusChip.className = 'cam-chip lifted';
+          }
+        } else if (hr.backOfHand) {
+          el.camStatusChip.textContent = '高位 · 手背抬缸';
           el.camStatusChip.className = 'cam-chip lifted';
         } else if (hr.pouring) {
-          el.camStatusChip.textContent = hr.height < 0.45 ? '捏合 · 低位出沫' : '捏合 · 高位融合';
+          el.camStatusChip.textContent = '高位 · 捏合融合';
           el.camStatusChip.className = 'cam-chip pouring';
         } else {
           el.camStatusChip.textContent = '掌心 · 捏合倒奶';

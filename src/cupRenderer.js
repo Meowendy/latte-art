@@ -34,68 +34,71 @@ export class CupRenderer {
     return { width, height, cx, cy, outerR, innerR };
   }
 
-  // Compute full 3D-projected cup rim, outer cup base, and gravity-aligned liquid geometry
+  // Compute true real-world top-down 3D projection of a tilted latte bowl & gravity-level liquid pool
+  // When tilted:
+  // - Cup rim is clearly foreshortened into a 3D ellipse (NOT a circle!)
+  // - Curved tapered porcelain outer cup body extends visibly beneath the tilted-up rim
+  // - Coffee pools into a non-circular D-shaped / elliptical crescent hugging the tilted-down rim,
+  //   exposing a deep shaded inner porcelain wall on the tilted-up side and cleanly occluded by the rim!
   computeCup3D(layout, tiltX, tiltY, fill) {
     const { cx, cy, outerR, innerR } = layout;
     const tiltMag = Math.min(1, Math.hypot(tiltX, tiltY));
-    // Physical tilt angle: 0° .. 36° (0 .. 0.63 rad)
-    const theta = tiltMag * 0.63;
+    // Expressive top-down perspective tilt (even a 15°-25° phone tilt produces unmistakable 3D oval perspective!)
+    const tiltCurve = Math.pow(tiltMag, 0.82);
+    const theta = tiltCurve * 0.94; // up to ~54° visual tilt
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
+
+    // Explicit foreshortening ratio along tilt axis: 1.0 (flat circle) -> 0.56 (clearly tilted 3D oval)
+    const rimAspect = lerp(1.0, 0.56, tiltCurve);
 
     // Tilt unit vector (direction cup tilts DOWN toward)
     const ux = tiltMag > 0.001 ? tiltX / tiltMag : 1;
     const uy = tiltMag > 0.001 ? tiltY / tiltMag : 0;
     const tiltAngle = Math.atan2(uy, ux);
 
-    // Rim center shifts subtly in screen space as cup tilts in left hand
-    const rimCx = cx + ux * outerR * 0.06 * sinT;
-    const rimCy = cy + uy * outerR * 0.06 * sinT;
+    // Rim center shifts slightly toward tilt-down side as the cup body swings under the tilted-up side
+    const rimCx = cx + ux * outerR * 0.22 * sinT;
+    const rimCy = cy + uy * outerR * 0.22 * sinT;
 
-    // 3D foreshortened rim ellipse (foreshortened along tilt axis by cosT!)
-    const rimRx = outerR * cosT; // along tiltAngle
-    const rimRy = outerR;        // perpendicular to tiltAngle
-    const innerRx = innerR * cosT;
+    // 3D foreshortened rim ellipse (short axis along tiltAngle, full radius perpendicular!)
+    const rimRx = outerR * rimAspect;
+    const rimRy = outerR;
+    const innerRx = innerR * rimAspect;
     const innerRy = innerR;
 
-    // Cup tapered base sits below the rim along cup axis -> projects OPPOSITE to tilt direction!
-    const cupHeight = outerR * 0.88;
+    // Tapered porcelain cup base projects visibly away from tilt direction
+    const cupHeight = outerR * 1.15;
     const baseCx = rimCx - ux * cupHeight * sinT;
     const baseCy = rimCy - uy * cupHeight * sinT;
-    const baseRx = outerR * 0.68 * cosT;
-    const baseRy = outerR * 0.68;
+    const baseRx = outerR * 0.62 * rimAspect;
+    const baseRy = outerR * 0.62;
 
-    // Liquid plane inside the cup:
-    // At fill = 0.30 (just espresso), liquid sits deep down inside the cup (~62% down)
-    // At fill = 0.98 (full), liquid sits right at the lip (~4% down)
+    // Liquid fullness (0.30 freshly pulled espresso -> 0.98 full latte)
     const fillNorm = clamp((fill - 0.28) / 0.72, 0, 1);
-    const depthBelowRim = (1 - fillNorm) * outerR * 0.56;
+    const depthBelowRim = (1 - fillNorm) * outerR * 0.62;
 
-    // Because cup is tapered slightly inside, lower liquid has smaller radius
-    const liqBaseR = innerR * (0.76 + 0.23 * fillNorm);
+    // Gravity-aligned liquid pool inside the tilted bowl:
+    // - NOT a circle when tilted! Forms an elliptical / D-shaped pool hugging the tilted-down rim,
+    //   truncated/occluded by the tilted inner lip on the low side and exposing a wide inner ceramic wall on the high side!
+    const liqAspect = lerp(1.0, 0.68, tiltCurve);
+    const liqScale = 0.76 + 0.24 * fillNorm;
+    const liqRy = innerR * (0.80 + 0.20 * fillNorm);
+    const liqRx = innerR * liqScale * liqAspect;
+    const liqBaseR = liqRy;
 
-    // In tilted cup, gravity pulls the liquid surface TOWARD the low side +(ux, uy)
-    // while depth shifts the cup cavity center OPPOSITE -(ux, uy)!
-    const depthShift = depthBelowRim * sinT;
-    const gravitySlide = innerR * (0.34 + 0.14 * (1 - fillNorm)) * sinT;
+    // Slide liquid boldly toward the tilted-down rim (stronger when cup is emptier & tilted more!)
+    const slide = innerRx * (0.38 + 0.44 * (1 - fillNorm)) * sinT;
+    const liqCx = rimCx + ux * slide;
+    const liqCy = rimCy + uy * slide;
 
-    // Liquid center inside inner cavity
-    const liqOffset = gravitySlide - depthShift * 0.45;
-    const liqCx = rimCx + ux * liqOffset;
-    const liqCy = rimCy + uy * liqOffset;
-
-    // Liquid stays closer to horizontal relative to camera -> foreshortens LESS than the tilted rim!
-    // (When phone tilts, your eyes still look down at the horizontal liquid plane!)
-    const liqRx = liqBaseR * lerp(1.0, 0.92, sinT);
-    const liqRy = liqBaseR;
-
-    // Inner bottom cavity center (for shading deep porcelain interior)
-    const cavityCx = rimCx - ux * depthShift * 1.15;
-    const cavityCy = rimCy - uy * depthShift * 1.15;
+    // Deep bottom cavity center (for interior ceramic bowl shading)
+    const cavityCx = rimCx - ux * (depthBelowRim * 0.85 + outerR * 0.16) * sinT;
+    const cavityCy = rimCy - uy * (depthBelowRim * 0.85 + outerR * 0.16) * sinT;
 
     return {
       cx, cy, outerR, innerR,
-      tiltMag, theta, cosT, sinT, ux, uy, tiltAngle,
+      tiltMag, tiltCurve, theta, cosT, sinT, rimAspect, liqAspect, ux, uy, tiltAngle,
       rimCx, rimCy, rimRx, rimRy, innerRx, innerRy,
       baseCx, baseCy, baseRx, baseRy,
       liqCx, liqCy, liqRx, liqRy, liqBaseR,
@@ -104,36 +107,40 @@ export class CupRenderer {
     };
   }
 
-  // Map normalized cup liquid coords [-1, 1] (+y up) -> screen px on the tilted liquid surface
+  // Map normalized cup liquid coords [-1, 1] (+y up) -> screen px on the tilted elliptical liquid pool
   cupToScreen(nx, ny, g) {
-    // Rotate (nx, -ny) into tilt frame, apply liquid ellipse scaling, rotate back
-    const sx0 = nx * g.liqBaseR * 0.92;
-    const sy0 = -ny * g.liqBaseR * 0.92;
+    // Center interactive pouring inside the visible pool area (clamped slightly inside tilted rim)
+    const visCx = lerp(g.rimCx, g.liqCx, 0.55);
+    const visCy = lerp(g.rimCy, g.liqCy, 0.55);
+    const sx0 = nx * g.liqRy * 0.88;
+    const sy0 = -ny * g.liqRy * 0.88;
     const c = Math.cos(-g.tiltAngle);
     const s = Math.sin(-g.tiltAngle);
-    const lx = (sx0 * c - sy0 * s) * (g.liqRx / g.liqBaseR);
+    const lx = (sx0 * c - sy0 * s) * (g.liqRx / Math.max(1, g.liqRy));
     const ly = sx0 * s + sy0 * c;
     const c2 = Math.cos(g.tiltAngle);
     const s2 = Math.sin(g.tiltAngle);
     return {
-      x: g.liqCx + (lx * c2 - ly * s2),
-      y: g.liqCy + (lx * s2 + ly * c2),
+      x: visCx + (lx * c2 - ly * s2),
+      y: visCy + (lx * s2 + ly * c2),
     };
   }
 
   // Inverse: screen px -> normalized cup liquid coords [-1, 1]
   screenToCup(sx, sy, layout, tiltX = 0, tiltY = 0, fill = 0.35) {
     const g = this.computeCup3D(layout, tiltX, tiltY, fill);
-    const dx = sx - g.liqCx;
-    const dy = sy - g.liqCy;
+    const visCx = lerp(g.rimCx, g.liqCx, 0.55);
+    const visCy = lerp(g.rimCy, g.liqCy, 0.55);
+    const dx = sx - visCx;
+    const dy = sy - visCy;
     const c = Math.cos(-g.tiltAngle);
     const s = Math.sin(-g.tiltAngle);
-    const lx = (dx * c - dy * s) / Math.max(0.2, g.liqRx / g.liqBaseR);
+    const lx = (dx * c - dy * s) / Math.max(0.25, g.liqRx / Math.max(1, g.liqRy));
     const ly = dx * s + dy * c;
     const c2 = Math.cos(g.tiltAngle);
     const s2 = Math.sin(g.tiltAngle);
-    const ux = (lx * c2 - ly * s2) / Math.max(1, g.liqBaseR * 0.92);
-    const uy = -(lx * s2 + ly * c2) / Math.max(1, g.liqBaseR * 0.92);
+    const ux = (lx * c2 - ly * s2) / Math.max(1, g.liqRy * 0.88);
+    const uy = -(lx * s2 + ly * c2) / Math.max(1, g.liqRy * 0.88);
     const r = Math.hypot(ux, uy);
     if (r > 0.94) {
       return { x: (ux / r) * 0.94, y: (uy / r) * 0.94 };
@@ -333,72 +340,82 @@ export class CupRenderer {
     ctx.ellipse(shX, shY, g.rimRx * 1.03, g.rimRy * 1.01, g.tiltAngle, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Ceramic Handle (left side, shifts & scales with 3D cup tilt!)
-    const midX = lerp(g.rimCx, g.baseCx, 0.36);
-    const midY = lerp(g.rimCy, g.baseCy, 0.36);
-    const handleAngle = Math.PI + state.tiltY * 0.18;
+    // 2. Ceramic Handle (anchored cleanly to the curved outer cup body on the left side!)
+    const midX = lerp(g.rimCx, g.baseCx, 0.34);
+    const midY = lerp(g.rimCy, g.baseCy, 0.34);
+    const handleAngle = Math.PI + state.tiltY * 0.14;
     ctx.save();
     ctx.translate(midX, midY);
     ctx.rotate(handleAngle);
-    const hw = g.outerR * (0.26 + 0.06 * Math.max(0, state.tiltX));
+    const hw = g.outerR * 0.25;
     const hh = g.outerR * 0.145;
-    const hx = g.outerR * (0.92 - 0.1 * g.sinT);
+    const hx = g.outerR * (0.74 + 0.16 * (1 - g.sinT));
 
-    // Handle shadow
-    ctx.fillStyle = 'rgba(84, 60, 42, 0.16)';
+    ctx.fillStyle = 'rgba(84, 60, 42, 0.15)';
     ctx.beginPath();
-    ctx.roundRect(hx - 4, -hh * 0.55 + 6, hw + 4, hh * 1.15, hh * 0.55);
+    ctx.roundRect(hx - 10, -hh * 0.55 + 6, hw + 10, hh * 1.15, hh * 0.55);
     ctx.fill();
 
-    // Handle porcelain body
     ctx.fillStyle = '#FFFDF9';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.roundRect(hx - 6, -hh * 0.62, hw + 6, hh * 1.24, hh * 0.62);
+    ctx.roundRect(hx - 14, -hh * 0.62, hw + 14, hh * 1.24, hh * 0.62);
     ctx.fill();
     ctx.save();
     ctx.clip();
     ctx.fillStyle = '#E6DDD0';
-    ctx.fillRect(hx - 6, hh * 0.1, hw + 8, hh * 0.8);
+    ctx.fillRect(hx - 14, hh * 0.1, hw + 16, hh * 0.8);
     ctx.restore();
     ctx.stroke();
     ctx.restore();
 
-    // 3. Tapered 3D Outer Ceramic Wall (visibly extends beneath the tilted rim!)
-    if (g.sinT > 0.03) {
+    // 3. Smooth Convex 3D Tapered Latte Bowl Outer Porcelain Body (Path2D so stroke ALWAYS matches outer body!)
+    if (g.sinT > 0.025) {
       ctx.save();
       ctx.translate(g.rimCx, g.rimCy);
       ctx.rotate(g.tiltAngle);
-      const bx = -g.outerR * 0.88 * g.sinT;
+      const footX = -g.rimRx - g.outerR * 0.42 * g.sinT;
 
-      // Smooth outer porcelain silhouette connecting rim ellipse tangents to base ellipse
-      ctx.beginPath();
-      ctx.ellipse(bx, 0, g.baseRx, g.baseRy, 0, Math.PI * 0.5, Math.PI * 1.5);
-      ctx.lineTo(0, -g.rimRy);
-      ctx.ellipse(0, 0, g.rimRx, g.rimRy, 0, -Math.PI * 0.5, Math.PI * 0.5, false);
-      ctx.closePath();
+      const bodyPath = new Path2D();
+      bodyPath.moveTo(0, -g.rimRy);
+      bodyPath.bezierCurveTo(
+        -g.rimRx * 0.68, -g.rimRy * 0.99,
+        footX, -g.rimRy * 0.68,
+        footX, 0,
+      );
+      bodyPath.bezierCurveTo(
+        footX, g.rimRy * 0.68,
+        -g.rimRx * 0.68, g.rimRy * 0.99,
+        0, g.rimRy,
+      );
+      bodyPath.ellipse(0, 0, g.rimRx, g.rimRy, 0, Math.PI * 0.5, -Math.PI * 0.5, true);
+      bodyPath.closePath();
 
-      // 2-tone anime cel shading on curved outer ceramic cup wall
-      const bodyGrad = ctx.createLinearGradient(0, -g.rimRy, bx, g.rimRy);
+      // Rich 3-tone anime cel shading on curved outer porcelain wall
+      const bodyGrad = ctx.createLinearGradient(0, -g.rimRy, footX, g.rimRy);
       bodyGrad.addColorStop(0, '#FFFDF9');
-      bodyGrad.addColorStop(0.55, '#F3ECE1');
-      bodyGrad.addColorStop(1, '#DED3C4');
+      bodyGrad.addColorStop(0.55, '#EFE6D8');
+      bodyGrad.addColorStop(1, '#D6C7B3');
       ctx.fillStyle = bodyGrad;
-      ctx.fill();
+      ctx.fill(bodyPath);
 
-      // Subtle glossy highlight band on outer cup wall
+      // Glossy ceramic specular band + subtle ceramic base foot shadow clipped inside bodyPath
       ctx.save();
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.clip(bodyPath);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.beginPath();
-      ctx.ellipse(bx * 0.45, -g.rimRy * 0.42, g.outerR * 0.35, g.outerR * 0.14, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(footX * 0.54, -g.rimRy * 0.44, g.outerR * 0.30, g.outerR * 0.11, 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(128, 98, 72, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(footX * 0.94, g.rimRy * 0.20, g.baseRx * 0.85, g.baseRy * 1.1, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.0;
-      ctx.stroke();
+      ctx.stroke(bodyPath);
       ctx.restore();
     }
 
@@ -471,45 +488,47 @@ export class CupRenderer {
   drawOccludedLiquid(ctx, g, fluidCanvas, state) {
     ctx.save();
 
-    // 1. STRICT OCCLUSION CLIP: Coffee liquid can ONLY appear inside the tilted 3D inner cup opening!
+    // 1. STRICT OCCLUSION CLIP: Coffee liquid can ONLY appear inside the tilted elliptical inner cup opening!
     ctx.beginPath();
     ctx.ellipse(g.rimCx, g.rimCy, g.innerRx - 0.6, g.innerRy - 0.6, g.tiltAngle, 0, Math.PI * 2);
     ctx.clip();
 
-    // 2. Liquid Surface Ellipse Clip (pools deeper toward tilted-down rim, exposes inner wall on high side!)
+    // 2. Non-Circular Tilted Liquid Surface Ellipse Clip (intersects tilted inner rim -> real D-oval pool!)
     ctx.beginPath();
     ctx.ellipse(g.liqCx, g.liqCy, g.liqRx, g.liqRy, g.tiltAngle, 0, Math.PI * 2);
     ctx.clip();
 
-    // 3. Draw high-res WebGL cel-shaded fluid rotated/foreshortened cleanly to match liquid ellipse!
+    // 3. Draw high-res WebGL cel-shaded fluid projected cleanly onto the foreshortened tilted liquid ellipse!
+    const visCx = lerp(g.rimCx, g.liqCx, 0.55);
+    const visCy = lerp(g.rimCy, g.liqCy, 0.55);
     ctx.save();
-    ctx.translate(g.liqCx, g.liqCy);
+    ctx.translate(visCx, visCy);
     ctx.rotate(g.tiltAngle);
-    ctx.scale(g.liqRx / g.liqBaseR, 1);
+    ctx.scale(g.liqRx / Math.max(1, g.liqRy), 1);
     ctx.rotate(-g.tiltAngle);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    const d = g.liqBaseR * 2.02;
+    const d = g.liqRy * 2.15;
     ctx.drawImage(fluidCanvas, -d * 0.5, -d * 0.5, d, d);
     ctx.restore();
 
-    // 4. Cast shadow from the raised ceramic wall onto the coffee surface (creates unmistakable 3D tilt depth!)
-    const shadowStrength = (0.14 + 0.24 * (1 - g.fillNorm)) * (0.45 + 0.55 * g.sinT);
+    // 4. Cast shadow from the raised ceramic wall onto the coffee surface (stronger 3D bowl depth when tilted!)
+    const shadowStrength = (0.16 + 0.30 * (1 - g.fillNorm)) * (0.4 + 0.6 * g.sinT);
     const shGrad = ctx.createLinearGradient(
-      g.rimCx - g.ux * g.innerR,
-      g.rimCy - g.uy * g.innerR,
-      g.rimCx + g.ux * g.innerR * 0.6,
-      g.rimCy + g.uy * g.innerR * 0.6,
+      g.rimCx - g.ux * g.innerRx,
+      g.rimCy - g.uy * g.innerRx,
+      g.rimCx + g.ux * g.innerRx * 0.65,
+      g.rimCy + g.uy * g.innerRx * 0.65,
     );
-    shGrad.addColorStop(0, `rgba(42, 22, 10, ${shadowStrength.toFixed(3)})`);
-    shGrad.addColorStop(0.45, `rgba(42, 22, 10, ${(shadowStrength * 0.22).toFixed(3)})`);
-    shGrad.addColorStop(1, 'rgba(42, 22, 10, 0)');
+    shGrad.addColorStop(0, `rgba(38, 19, 8, ${shadowStrength.toFixed(3)})`);
+    shGrad.addColorStop(0.5, `rgba(38, 19, 8, ${(shadowStrength * 0.25).toFixed(3)})`);
+    shGrad.addColorStop(1, 'rgba(38, 19, 8, 0)');
     ctx.fillStyle = shGrad;
-    ctx.fillRect(g.rimCx - g.outerR * 1.2, g.rimCy - g.outerR * 1.2, g.outerR * 2.4, g.outerR * 2.4);
+    ctx.fillRect(g.rimCx - g.outerR * 1.4, g.rimCy - g.outerR * 1.4, g.outerR * 2.8, g.outerR * 2.8);
 
-    // 5. Delicate warm crema meniscus clinging to the inner ceramic wall where coffee meets porcelain
-    ctx.strokeStyle = 'rgba(92, 46, 20, 0.30)';
-    ctx.lineWidth = 2.4;
+    // 5. Crisp crema shoreline meniscus where tilted liquid meets the exposed inner ceramic wall
+    ctx.strokeStyle = 'rgba(84, 42, 18, 0.38)';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.ellipse(g.liqCx, g.liqCy, g.liqRx - 0.8, g.liqRy - 0.8, g.tiltAngle, 0, Math.PI * 2);
     ctx.stroke();
@@ -914,7 +933,7 @@ export class CupRenderer {
     ctx.fill();
     ctx.stroke();
 
-    const deg = Math.round(g.theta * (180 / Math.PI));
+    const deg = Math.round(g.tiltMag * 36);
     const tiltLabel = state.stage === 'art' ? `随液面升高回正左手 · ${deg}°` : `左手微倾咖啡杯 · ${deg}°`;
     ctx.fillStyle = 'rgba(46, 32, 24, 0.56)';
     ctx.fillText(tiltLabel, cx, arcY + 17);

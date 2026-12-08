@@ -102,7 +102,8 @@ function computePalmScore(lm, handedness, invertPalm = false) {
   const cross = ax * by - ay * bx;
   const denom = Math.hypot(ax, ay) * Math.hypot(bx, by) || 1;
   const norm = clamp(cross / denom, -1, 1);
-  let score = handedness === 'Left' ? -norm : norm;
+  // Real-phone verified orientation: positive = palm facing camera, negative = back of hand facing camera
+  let score = handedness === 'Left' ? norm : -norm;
   if (invertPalm) score = -score;
   return score;
 }
@@ -397,19 +398,27 @@ export class HandTracker {
     }
     const spanSize = Math.max(maxX - minX, (maxY - minY) * aspect);
     const palmScale = Math.hypot(lm[9].x - lm[0].x, (lm[9].y - lm[0].y) * aspect) || 0.08;
+    // Also measure local thumb+index finger scale so low-position 2-finger pinch stays rock-solid even if wrist/palm is partly cropped!
+    const thumbSeg =
+      Math.hypot(lm[4].x - lm[3].x, (lm[4].y - lm[3].y) * aspect) +
+      Math.hypot(lm[3].x - lm[2].x, (lm[3].y - lm[2].y) * aspect);
+    const indexSeg =
+      Math.hypot(lm[8].x - lm[7].x, (lm[8].y - lm[7].y) * aspect) +
+      Math.hypot(lm[7].x - lm[6].x, (lm[7].y - lm[6].y) * aspect);
+    const fingerScale = Math.max(palmScale, (thumbSeg + indexSeg) * 0.85, 0.06);
     const imageY = (lm[0].y + lm[5].y + lm[17].y) / 3;
 
-    // 1. Thumb (4) + Index (8) pinch detection (generous, responsive hysteresis)
+    // 1. Thumb (4) + Index (8) pinch detection (normalized by resilient fingerScale)
     const thumb = lm[4];
     const index = lm[8];
     const pinchDist = Math.hypot(thumb.x - index.x, (thumb.y - index.y) * aspect);
-    const rawPinchRatio = pinchDist / Math.max(0.05, palmScale);
+    const rawPinchRatio = pinchDist / fingerScale;
     const smoothA = 1 - Math.exp(-dt * 18);
     this.pinchSmooth += (rawPinchRatio - this.pinchSmooth) * smoothA;
     if (this.pinched) {
-      this.pinched = this.pinchSmooth < 0.62;
+      this.pinched = this.pinchSmooth < 0.58;
     } else {
-      this.pinched = this.pinchSmooth < 0.48;
+      this.pinched = this.pinchSmooth < 0.44;
     }
 
     // 2. Palm vs Back-of-Hand facing camera
@@ -420,7 +429,6 @@ export class HandTracker {
     } else {
       this.palmFacing = this.palmSmooth > 0.12;
     }
-    const backOfHand = !this.palmFacing;
 
     // 3. Auto-capture initial fusion high-hand distance baseline
     if (!this.manualCalibrated && !this.autoBaselineCaptured && isFusionPhase && this.pinched && this.palmFacing) {
@@ -453,8 +461,13 @@ export class HandTracker {
     const x = clamp(this.filterX.filter(cupX, dt), -0.92, 0.92);
     const y = clamp(this.filterY.filter(cupY, dt), -0.92, 0.92);
 
-    // 6. Pour rule: Palm facing camera + Thumb & Index pinched; Back of hand immediately stops milk!
-    const pouring = this.palmFacing && this.pinched;
+    // 6. Dual-Regime Gesture Rule:
+    // - LOW position (height <= 0.48, Latte Art): ONLY check thumb+index two-finger pinch!
+    //   Pinched = pour white microfoam; Released = lift pitcher & stop immediately!
+    // - HIGH position (height > 0.48, Fusion): Palm facing camera + pinched = pour; Back of hand or unpinched = lift/stop!
+    const lowPinchOnly = height <= 0.48;
+    const pouring = lowPinchOnly ? this.pinched : this.palmFacing && this.pinched;
+    const backOfHand = lowPinchOnly ? !this.pinched : !this.palmFacing;
     const flow = pouring ? clamp(0.42 + (1 - height) * 0.58, 0.38, 1.0) : 0;
 
     return {
@@ -464,7 +477,8 @@ export class HandTracker {
       height,
       flow,
       pouring,
-      palmFacing: this.palmFacing,
+      lowPinchOnly,
+      palmFacing: lowPinchOnly ? true : this.palmFacing,
       backOfHand,
       pinched: this.pinched,
       pinchRatio: this.pinchSmooth,
@@ -498,19 +512,34 @@ export class HandTracker {
     const lm = reading.landmarks;
     if (!lm) return;
 
+    // In low-height two-finger mode, highlight thumb + index bones prominently!
     ctx.lineCap = 'round';
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = reading.pouring
-      ? 'rgba(255, 245, 214, 0.95)'
-      : reading.backOfHand
-        ? 'rgba(218, 130, 108, 0.85)'
-        : 'rgba(255, 250, 242, 0.68)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = reading.lowPinchOnly
+      ? 'rgba(255, 250, 242, 0.30)'
+      : reading.pouring
+        ? 'rgba(255, 245, 214, 0.95)'
+        : reading.backOfHand
+          ? 'rgba(218, 130, 108, 0.85)'
+          : 'rgba(255, 250, 242, 0.68)';
     ctx.beginPath();
     for (const [a, b] of HAND_EDGES) {
       ctx.moveTo(lm[a].x * w, lm[a].y * h);
       ctx.lineTo(lm[b].x * w, lm[b].y * h);
     }
     ctx.stroke();
+
+    // Highlight thumb (1-4) & index (5-8) cleanly when in low two-finger pinch mode
+    if (reading.lowPinchOnly) {
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = reading.pouring ? '#F7D47A' : '#E07A62';
+      ctx.beginPath();
+      for (const [a, b] of [[1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8]]) {
+        ctx.moveTo(lm[a].x * w, lm[a].y * h);
+        ctx.lineTo(lm[b].x * w, lm[b].y * h);
+      }
+      ctx.stroke();
+    }
 
     const px = ((lm[4].x + lm[8].x) * 0.5) * w;
     const py = ((lm[4].y + lm[8].y) * 0.5) * h;
