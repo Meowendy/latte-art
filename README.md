@@ -1,5 +1,4 @@
-# 咖啡拉花
+# latte-art
 
-Built site for GitHub Pages. Open https://meowendy.github.io/latte-art/
-
-This repository contains only the static build, not the source.
+Built site for GitHub Pages. Source lives in the private repository.
+Open this site at https://meowendy.github.io/latte-art/
